@@ -16,12 +16,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+use crate::SESSIONS;
 use crate::models::{ApiNodeMessage, ApiReady};
 use crate::voice::manager::{CreatePlayerOptions, PlayerManager};
 use crate::voice::player::Player;
 use crate::ws::receiver::{ReceiverActor, ReceiverActorArgs};
 use crate::ws::sender::{SendToWebsocket, SenderActor};
-use crate::{CLIENTS, SESSIONS};
 use axum::Error;
 use axum::extract::ConnectInfo;
 use axum::extract::ws::{CloseFrame, Message as WsMessage, WebSocket};
@@ -95,8 +95,7 @@ impl Actor for WebSocketClient {
             // todo!() im not sure if i want this or i can just link the receiver actor to this actor so if that dies, so is this
             dropped: Arc::new(AtomicBool::new(false)),
         };
-        SESSIONS.insert(client.session_id.clone(), actor_ref.clone());
-        CLIENTS.insert(user_id, actor_ref);
+        SESSIONS.insert(client.session_id.clone(), actor_ref);
         tracing::info!(
             "Websocket client created and started with UserId: [{}]",
             client.user_id
@@ -110,7 +109,6 @@ impl Actor for WebSocketClient {
         reason: ActorStopReason,
     ) -> Result<(), Self::Error> {
         SESSIONS.remove_if(&self.session_id, |_, client| client.id() == actor_ref.id());
-        CLIENTS.remove_if(&self.user_id, |_, client| client.id() == actor_ref.id());
         tracing::info!(
             "Websocket client deleted and stopped with UserId: [{}] Reason: [{}]",
             self.user_id,
@@ -308,12 +306,18 @@ pub async fn handle_websocket_upgrade_request(
     data: WebsocketRequestData,
     addr: ConnectInfo<SocketAddr>,
 ) {
-    let Some(client) = CLIENTS.get(&data.user_id).map(|c| c.clone()) else {
-        let client = WebSocketClient::spawn(data.user_id);
+    let existing = data
+        .session_id
+        .as_ref()
+        .and_then(|session_id| SESSIONS.get(session_id).map(|c| c.clone()));
 
-        client.wait_for_startup().await;
-
-        return Box::pin(handle_websocket_upgrade_request(socket, data, addr)).await;
+    let client = match existing {
+        Some(client) => client,
+        None => {
+            let client = WebSocketClient::spawn(data.user_id);
+            client.wait_for_startup().await;
+            client
+        }
     };
 
     match client

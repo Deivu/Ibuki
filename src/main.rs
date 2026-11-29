@@ -35,7 +35,6 @@ use kameo::actor::ActorRef;
 use mimalloc::MiMalloc;
 use reqwest::{Client, ClientBuilder};
 use songbird::driver::{Scheduler, SchedulerConfig, SchedulerMode};
-use songbird::id::UserId;
 use std::env::set_var;
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
@@ -67,7 +66,6 @@ static SCHEDULER: LazyLock<Scheduler> = LazyLock::new(|| {
     config.move_expensive_tasks = true;
     Scheduler::new(config)
 });
-static CLIENTS: LazyLock<DashMap<UserId, ActorRef<WebSocketClient>>> = LazyLock::new(DashMap::new);
 static SESSIONS: LazyLock<DashMap<String, ActorRef<WebSocketClient>>> = LazyLock::new(DashMap::new);
 static TASKS: LazyLock<TasksManager<String>> = LazyLock::new(TasksManager::default);
 static START: LazyLock<Instant> = LazyLock::new(Instant::now);
@@ -99,7 +97,6 @@ async fn main() {
     tracing::subscriber::set_global_default(subscriber).expect("Failed to set global logger");
 
     LazyLock::force(&CONFIG);
-    LazyLock::force(&CLIENTS);
     LazyLock::force(&SESSIONS);
     LazyLock::force(&TASKS);
     LazyLock::force(&START);
@@ -212,7 +209,7 @@ async fn create_tasks() {
                 let serialized =
                     serde_json::to_string(&ApiNodeMessage::Stats(Box::new(stats))).unwrap();
 
-                let set = CLIENTS
+                let set = SESSIONS
                     .iter()
                     .map(|client| {
                         let message = serialized.clone();
