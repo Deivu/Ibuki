@@ -1997,6 +1997,7 @@ dependencies = [
 [[package]]
 name = "impero-filter"
 version = "0.1.0"
+source = "git+https://github.com/Deivu/Impero.git?rev=642eee7e49a595dd2272310e73dd95e3238eba68#642eee7e49a595dd2272310e73dd95e3238eba68"
 dependencies = [
  "abi_stable",
  "serde",
@@ -2007,6 +2008,7 @@ dependencies = [
 [[package]]
 name = "impero-source"
 version = "0.1.0"
+source = "git+https://github.com/Deivu/Impero.git?rev=642eee7e49a595dd2272310e73dd95e3238eba68#642eee7e49a595dd2272310e73dd95e3238eba68"
 dependencies = [
  "anyhow",
  "async-trait",

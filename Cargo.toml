@@ -29,10 +29,12 @@ tokio-util = { features = ["io"], version = "0.7" }
 abi_stable = "0.11.3"
 
 [dependencies.impero-source]
-path = "../Impero/api/impero-source"
+git = "https://github.com/Deivu/Impero.git"
+rev = "642eee7e49a595dd2272310e73dd95e3238eba68"
 
 [dependencies.impero-filter]
-path = "../Impero/api/impero-filter"
+git = "https://github.com/Deivu/Impero.git"
+rev = "642eee7e49a595dd2272310e73dd95e3238eba68"
 
 [dependencies.mimalloc]
 version = "0.1.48"
