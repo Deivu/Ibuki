@@ -30,5 +30,7 @@ jobs:
           context: .
           push: true
           tags: ghcr.io/deivu/ibuki:${{ github.sha }},ghcr.io/deivu/ibuki:latest
+          secrets: |
+            impero_token=${{ secrets.IMPERO_TOKEN }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
