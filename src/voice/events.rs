@@ -1,7 +1,8 @@
 use super::player::{
     Destroy, GetApiPlayerInfo, GetDriver, GetTrackHandle, Player, PlayerUpdate,
-    SendToPlayerWebsocket, Stop, UpdateFromInternalEvent,
+    SendToPlayerWebsocket, Stop, TrackEnded, UpdateFromInternalEvent,
 };
+use super::track::{EndReason, EndReasonCell};
 use crate::models::{
     ApiNodeMessage, ApiPlayerEvents, ApiPlayerUpdate, ApiTrackEnd, ApiTrackStart,
     ApiWebSocketClosed,
@@ -40,6 +41,7 @@ pub struct PlayerEvent {
     pub event: Event,
     pub player_ref: WeakActorRef<Player>,
     pub fired: Arc<AtomicBool>,
+    pub end_reason: Option<EndReasonCell>,
 }
 
 impl PlayerEvent {
@@ -55,7 +57,13 @@ impl PlayerEvent {
             event,
             player_ref,
             fired: Arc::new(AtomicBool::new(false)),
+            end_reason: None,
         }
+    }
+
+    pub fn with_end_reason(mut self, end_reason: EndReasonCell) -> Self {
+        self.end_reason = Some(end_reason);
+        self
     }
     pub async fn get_driver(&self) -> Option<Driver> {
         self.get_actor_ref()?.ask(GetDriver).await.ok()?
@@ -202,22 +210,16 @@ async fn handle_player_event(player_event: PlayerEvent, data_result: DataResult)
                     Some(())
                 }
                 TrackEvent::End => {
-                    let updates = vec![
-                        PlayerUpdate::Active(false),
-                        PlayerUpdate::Track(None),
-                        PlayerUpdate::Position(0),
-                    ];
-                    actor_ref
-                        .ask(UpdateFromInternalEvent { updates })
-                        .await
-                        .ok()?;
-                    actor_ref.ask(Stop).await.ok()?;
+                    let end_reason = player_event.end_reason.clone()?;
+
+                    let reason = EndReason::from_cell(&end_reason);
+
+                    actor_ref.ask(TrackEnded { end_reason }).await.ok()?;
 
                     let event = ApiTrackEnd {
                         guild_id: player_event.guild_id.0.get(),
                         track: track.as_ref().clone(),
-                        // todo: reflect reason for this end
-                        reason: String::from("finished"),
+                        reason: reason.as_str().to_owned(),
                     };
 
                     let serialized = serde_json::to_string(&ApiNodeMessage::Event(Box::new(

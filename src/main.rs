@@ -21,7 +21,7 @@ use songbird::id::UserId;
 use std::env::set_var;
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex};
 use tokio::main;
 use tokio::net;
 use tokio::task::JoinSet;
@@ -144,61 +144,72 @@ async fn main() {
 }
 
 async fn create_tasks() {
+    let stat = Arc::new(Mutex::new(perf_monitor::cpu::ProcessStat::cur().unwrap()));
+
     let task = AddTask {
         key: "status_interval".to_lowercase(),
         duration: Duration::from_secs(CONFIG.status_update_secs.unwrap_or(30) as u64),
-        handler: || async move {
-            let mut stat = perf_monitor::cpu::ProcessStat::cur().unwrap();
-            let cores = perf_monitor::cpu::processor_numbers().unwrap();
+        handler: move || {
+            let stat = stat.clone();
 
-            let Ok(process_memory_info) = perf_monitor::mem::get_process_memory_info() else {
-                return;
-            };
+            async move {
+                let cores = perf_monitor::cpu::processor_numbers().unwrap();
 
-            let Ok(usage) = stat.cpu() else {
-                return;
-            };
+                let Ok(process_memory_info) = perf_monitor::mem::get_process_memory_info() else {
+                    return;
+                };
 
-            let used = ALLOCATOR.allocated() as u64;
-            let free = ALLOCATOR.remaining() as u64;
+                let Ok(usage) = stat
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .cpu()
+                else {
+                    return;
+                };
 
-            let stats = ApiStats {
-                players: SCHEDULER.total_tasks() as u32,
-                playing_players: SCHEDULER.live_tasks() as u32,
-                uptime: START.elapsed().as_millis() as u64,
-                memory: ApiMemory {
-                    free,
-                    used,
-                    allocated: process_memory_info.resident_set_size,
-                    reservable: process_memory_info.virtual_memory_size,
-                },
-                cpu: ApiCpu {
-                    cores: cores as u32,
-                    system_load: usage,
-                    lavalink_load: usage,
-                },
-                // todo: to be implemented
-                frame_stats: None,
-            };
+                let load = usage / cores as f64;
 
-            let serialized =
-                serde_json::to_string(&ApiNodeMessage::Stats(Box::new(stats))).unwrap();
+                let used = ALLOCATOR.allocated() as u64;
+                let free = process_memory_info.resident_set_size.saturating_sub(used);
 
-            let set = CLIENTS
-                .iter()
-                .map(|client| {
-                    let message = serialized.clone();
-                    async move {
-                        let _ = client
-                            .tell(SendConnectionMessage {
-                                message: message.into(),
-                            })
-                            .await;
-                    }
-                })
-                .collect::<JoinSet<()>>();
+                let stats = ApiStats {
+                    players: SCHEDULER.total_tasks() as u32,
+                    playing_players: SCHEDULER.live_tasks() as u32,
+                    uptime: START.elapsed().as_millis() as u64,
+                    memory: ApiMemory {
+                        free,
+                        used,
+                        allocated: process_memory_info.resident_set_size,
+                        reservable: process_memory_info.virtual_memory_size,
+                    },
+                    cpu: ApiCpu {
+                        cores: cores as u32,
+                        system_load: load,
+                        lavalink_load: load,
+                    },
+                    // todo: to be implemented
+                    frame_stats: None,
+                };
 
-            set.join_all().await;
+                let serialized =
+                    serde_json::to_string(&ApiNodeMessage::Stats(Box::new(stats))).unwrap();
+
+                let set = CLIENTS
+                    .iter()
+                    .map(|client| {
+                        let message = serialized.clone();
+                        async move {
+                            let _ = client
+                                .tell(SendConnectionMessage {
+                                    message: message.into(),
+                                })
+                                .await;
+                        }
+                    })
+                    .collect::<JoinSet<()>>();
+
+                set.join_all().await;
+            }
         },
     };
     TASKS.add(task);

@@ -116,7 +116,9 @@ impl WebSocketClient {
         socket: WebSocket,
         session_id: Option<String>,
     ) -> bool {
-        self.cleanup();
+        self.cleanup(ctx.actor_ref()).await;
+
+        self.dropped = Arc::new(AtomicBool::new(false));
 
         let (sink, stream) = socket.split();
 
@@ -204,8 +206,8 @@ impl WebSocketClient {
         resumed
     }
 
-    #[message]
-    pub async fn cleanup_connection(&mut self) {
+    #[message(ctx)]
+    pub async fn cleanup_connection(&mut self, ctx: &mut Context<Self, ()>) {
         if let Some(sender) = &self.sender {
             let close_msg = WsMessage::Close(Some(CloseFrame {
                 code: 1000,
@@ -213,13 +215,17 @@ impl WebSocketClient {
             }));
             sender.ask(SendToWebsocket(close_msg)).await.ok();
         }
-        self.cleanup();
+        self.cleanup(ctx.actor_ref()).await;
         self.terminate();
     }
 
     #[message]
     pub async fn send_connection_message(&mut self, message: WsMessage) {
-        if let Some(sender) = &self.sender {
+        if let Some(sender) = self
+            .sender
+            .as_ref()
+            .filter(|_| !self.dropped.load(Ordering::Acquire))
+        {
             let Err(error) = sender.tell(SendToWebsocket(message)).await else {
                 return;
             };
@@ -262,11 +268,13 @@ impl WebSocketClient {
         self.player_manager.destroy_all();
     }
 
-    fn cleanup(&mut self) {
+    async fn cleanup(&mut self, actor_ref: &ActorRef<Self>) {
         if let Some(sender) = self.sender.take() {
+            actor_ref.unlink(&sender).await;
             sender.kill();
         }
         if let Some(receiver) = self.receiver.take() {
+            actor_ref.unlink(&receiver).await;
             receiver.kill();
         }
     }

@@ -1,4 +1,5 @@
 use super::events::PlayerEvent;
+use super::track::{EndReason, EndReasonCell, TrackControl};
 use crate::CONFIG;
 use crate::SCHEDULER;
 use crate::filter::chain::driver_filters;
@@ -42,29 +43,6 @@ use tokio_util::sync::CancellationToken;
 const MIN_BITRATE: u64 = 64_000;
 const MAX_BITRATE: u64 = 512_000;
 
-#[derive(Debug)]
-pub enum PlayerUpdate {
-    GuildId(GuildId),
-    Track(Option<ApiTrack>),
-    Volume(u32),
-    Position(u32),
-    Connected(bool),
-    Paused(bool),
-    Active(bool),
-}
-
-#[derive(Debug)]
-struct PlayerInternal {
-    pub actor_ref: WeakActorRef<Player>,
-    pub user_id: UserId,
-    pub active: bool,
-    pub websocket: WeakActorRef<WebSocketClient>,
-    pub driver: Option<Driver>,
-    pub handle: Option<TrackHandle>,
-    pub cancel: Option<CancellationToken>,
-    pub players: Arc<DashMap<GuildId, ActorRef<Player>>>,
-}
-
 pub struct PlayerOptions {
     pub websocket: WeakActorRef<WebSocketClient>,
     pub config: Option<SongbirdConfig>,
@@ -83,6 +61,29 @@ pub struct Player {
     pub voice: ApiVoiceData,
     pub filters: FilterObject,
     internal: PlayerInternal,
+}
+
+#[derive(Debug)]
+struct PlayerInternal {
+    pub actor_ref: WeakActorRef<Player>,
+    pub user_id: UserId,
+    pub active: bool,
+    pub websocket: WeakActorRef<WebSocketClient>,
+    pub driver: Option<Driver>,
+    pub handle: Option<TrackHandle>,
+    pub current: Option<TrackControl>,
+    pub players: Arc<DashMap<GuildId, ActorRef<Player>>>,
+}
+
+#[derive(Debug)]
+pub enum PlayerUpdate {
+    GuildId(GuildId),
+    Track(Option<ApiTrack>),
+    Volume(u32),
+    Position(u32),
+    Connected(bool),
+    Paused(bool),
+    Active(bool),
 }
 
 // note: kameo requires clone for their error trait -_-
@@ -116,8 +117,8 @@ impl Actor for Player {
         actor_ref: WeakActorRef<Self>,
         reason: ActorStopReason,
     ) -> Result<(), Self::Error> {
-        if let Some(cancel) = self.internal.cancel.take() {
-            cancel.cancel();
+        if let Some(current) = self.internal.current.take() {
+            current.end(EndReason::Cleanup);
         }
 
         if let Some(driver) = self.internal.driver.take().as_mut() {
@@ -170,7 +171,7 @@ impl Player {
                 websocket: options.websocket,
                 driver: Default::default(),
                 handle: None,
-                cancel: None,
+                current: None,
                 players: options.players,
             },
         };
@@ -271,8 +272,8 @@ impl Player {
 
     #[message]
     pub async fn disconnect(&mut self) {
-        if let Some(cancel) = self.internal.cancel.take() {
-            cancel.cancel();
+        if let Some(current) = self.internal.current.take() {
+            current.end(EndReason::Cleanup);
         }
 
         if let Some(driver) = self.internal.driver.take().as_mut() {
@@ -330,8 +331,12 @@ impl Player {
 
         driver.set_bitrate(bitrate);
 
-        if let Some(previous) = self.internal.cancel.replace(cancel) {
-            previous.cancel();
+        let control = TrackControl::new(cancel);
+
+        let end_reason = control.end_reason();
+
+        if let Some(previous) = self.internal.current.replace(control) {
+            previous.end(EndReason::Replaced);
         }
 
         let track_handle = driver.play_only(track);
@@ -373,7 +378,8 @@ impl Player {
                 self.guild_id,
                 self.internal.user_id,
                 self.internal.actor_ref.clone(),
-            ),
+            )
+            .with_end_reason(end_reason),
         )?;
 
         let _ = self.internal.handle.insert(track_handle);
@@ -381,84 +387,10 @@ impl Player {
         Ok(())
     }
 
-    async fn load(api_track: &ApiTrack) -> Result<(Input, Bitrate, CancellationToken)> {
-        let source = SourceLibrary::sources()
-            .iter()
-            .find(|source| source.name == api_track.info.source_name)
-            .cloned()
-            .ok_or_else(|| anyhow!("Source {} is not loaded", api_track.info.source_name))?;
-
-        let playable = source.fetch(api_track.clone()).await?;
-
-        let bitrate = Self::source_bitrate(api_track, playable.byte_len());
-
-        let cancel = playable.cancel_token();
-
-        let adapter = AsyncAdapterStream::new(Box::new(playable), 128 * 1024);
-
-        let input = Input::Live(
-            LiveInput::Raw(AudioStream {
-                input: Box::new(adapter),
-            }),
-            None,
-        );
-
-        Ok((input, bitrate, cancel))
-    }
-
-    fn source_bitrate(api_track: &ApiTrack, byte_len: Option<u64>) -> Bitrate {
-        let length = api_track.info.length;
-
-        let Some(byte_len) = byte_len.filter(|_| !api_track.info.is_stream && length > 0) else {
-            return Bitrate::Max;
-        };
-
-        let bits = (byte_len * 8 * 1000 / length).clamp(MIN_BITRATE, MAX_BITRATE);
-
-        Bitrate::Bits(bits as i32)
-    }
-
-    async fn track_failed(&self, track: ApiTrack, error: Error) {
-        tracing::warn!(
-            "Player with GuildId [{}] failed to load a track: {:#}",
-            self.guild_id,
-            error
-        );
-
-        let guild_id = self.guild_id.0.get();
-
-        let events = [
-            ApiPlayerEvents::TrackExceptionEvent(ApiTrackException {
-                guild_id,
-                track: track.clone(),
-                exception: ApiException {
-                    message: Some(error.to_string()),
-                    severity: String::from("fault"),
-                    cause: format!("{:#}", error),
-                },
-            }),
-            ApiPlayerEvents::TrackEndEvent(ApiTrackEnd {
-                guild_id,
-                track,
-                reason: String::from("loadFailed"),
-            }),
-        ];
-
-        for event in events {
-            let Ok(serialized) = serde_json::to_string(&ApiNodeMessage::Event(Box::new(event)))
-            else {
-                continue;
-            };
-
-            self.send_to_player_websocket(Message::Text(serialized.into()))
-                .await;
-        }
-    }
-
     #[message]
     pub async fn stop(&mut self) {
-        if let Some(cancel) = self.internal.cancel.take() {
-            cancel.cancel();
+        if let Some(current) = self.internal.current.take() {
+            current.end(EndReason::Stopped);
         }
 
         let Some(handle) = self.internal.handle.as_ref() else {
@@ -532,6 +464,31 @@ impl Player {
     }
 
     #[message]
+    pub fn track_ended(&mut self, end_reason: EndReasonCell) {
+        if let Some(current) = self
+            .internal
+            .current
+            .take_if(|current| current.is(&end_reason))
+        {
+            current.end(EndReason::Finished);
+        }
+
+        if self.internal.current.is_some() {
+            return;
+        }
+
+        if let Some(handle) = self.internal.handle.take() {
+            handle.stop().ok();
+        }
+
+        self.update_from_internal_event(vec![
+            PlayerUpdate::Active(false),
+            PlayerUpdate::Track(None),
+            PlayerUpdate::Position(0),
+        ]);
+    }
+
+    #[message]
     pub fn update_from_internal_event(&mut self, updates: Vec<PlayerUpdate>) {
         for update in updates {
             match update {
@@ -559,5 +516,79 @@ impl Player {
             self.guild_id,
             error
         );
+    }
+
+    async fn load(api_track: &ApiTrack) -> Result<(Input, Bitrate, CancellationToken)> {
+        let source = SourceLibrary::sources()
+            .iter()
+            .find(|source| source.name == api_track.info.source_name)
+            .cloned()
+            .ok_or_else(|| anyhow!("Source {} is not loaded", api_track.info.source_name))?;
+
+        let playable = source.fetch(api_track.clone()).await?;
+
+        let bitrate = Self::source_bitrate(api_track, playable.byte_len());
+
+        let cancel = playable.cancel_token();
+
+        let adapter = AsyncAdapterStream::new(Box::new(playable), 128 * 1024);
+
+        let input = Input::Live(
+            LiveInput::Raw(AudioStream {
+                input: Box::new(adapter),
+            }),
+            None,
+        );
+
+        Ok((input, bitrate, cancel))
+    }
+
+    fn source_bitrate(api_track: &ApiTrack, byte_len: Option<u64>) -> Bitrate {
+        let length = api_track.info.length;
+
+        let Some(byte_len) = byte_len.filter(|_| !api_track.info.is_stream && length > 0) else {
+            return Bitrate::Max;
+        };
+
+        let bits = (byte_len * 8 * 1000 / length).clamp(MIN_BITRATE, MAX_BITRATE);
+
+        Bitrate::Bits(bits as i32)
+    }
+
+    async fn track_failed(&self, track: ApiTrack, error: Error) {
+        tracing::warn!(
+            "Player with GuildId [{}] failed to load a track: {:#}",
+            self.guild_id,
+            error
+        );
+
+        let guild_id = self.guild_id.0.get();
+
+        let events = [
+            ApiPlayerEvents::TrackExceptionEvent(ApiTrackException {
+                guild_id,
+                track: track.clone(),
+                exception: ApiException {
+                    message: Some(error.to_string()),
+                    severity: String::from("fault"),
+                    cause: format!("{:#}", error),
+                },
+            }),
+            ApiPlayerEvents::TrackEndEvent(ApiTrackEnd {
+                guild_id,
+                track,
+                reason: EndReason::LoadFailed.as_str().to_owned(),
+            }),
+        ];
+
+        for event in events {
+            let Ok(serialized) = serde_json::to_string(&ApiNodeMessage::Event(Box::new(event)))
+            else {
+                continue;
+            };
+
+            self.send_to_player_websocket(Message::Text(serialized.into()))
+                .await;
+        }
     }
 }

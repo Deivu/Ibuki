@@ -25,11 +25,10 @@ impl KameoMessage<SendToWebsocket> for SenderActor {
     async fn handle(
         &mut self,
         msg: SendToWebsocket,
-        ctx: &mut Context<Self, Self::Reply>,
+        _: &mut Context<Self, Self::Reply>,
     ) -> Self::Reply {
         if self.dropped.load(Ordering::Acquire) {
-            tracing::debug!("Sender will be dropped because dropped is truthy");
-            ctx.actor_ref().kill();
+            tracing::debug!("Sender skipped a message, the connection is dropped");
             return;
         }
 
