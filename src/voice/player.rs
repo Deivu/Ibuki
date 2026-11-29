@@ -38,6 +38,9 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 
+const MIN_BITRATE: u64 = 64_000;
+const MAX_BITRATE: u64 = 512_000;
+
 #[derive(Debug)]
 pub enum PlayerUpdate {
     GuildId(GuildId),
@@ -108,7 +111,7 @@ impl Actor for Player {
 
     async fn on_stop(
         &mut self,
-        _: WeakActorRef<Self>,
+        actor_ref: WeakActorRef<Self>,
         reason: ActorStopReason,
     ) -> Result<(), Self::Error> {
         if let Some(driver) = self.internal.driver.take().as_mut() {
@@ -117,7 +120,9 @@ impl Actor for Player {
         }
         self.state.connected = false;
         self.internal.active = false;
-        self.internal.players.remove(&self.guild_id);
+        self.internal
+            .players
+            .remove_if(&self.guild_id, |_, player| player.id() == actor_ref.id());
         tracing::debug!(
             "Stopped and cleaned up the Player Task for GuildId: [{}] Reason: [{}]",
             self.guild_id,
@@ -208,9 +213,12 @@ impl Player {
         };
 
         let Some(driver) = self.internal.driver.as_mut() else {
-            let config = FilterLibrary::register_filters(
-                config.unwrap_or_default().scheduler(SCHEDULER.to_owned()),
-            );
+            let mut config = config
+                .unwrap_or_default()
+                .use_softclip(false)
+                .scheduler(SCHEDULER.to_owned());
+
+            config = FilterLibrary::register_filters(config);
 
             let mut driver = Driver::new(config.clone());
 
@@ -280,8 +288,8 @@ impl Player {
             user_data: None,
         };
 
-        let input = match Self::load(&api_track).await {
-            Ok(input) => input,
+        let (input, bitrate) = match Self::load(&api_track).await {
+            Ok(loaded) => loaded,
             Err(error) => {
                 self.track_failed(api_track, error).await;
                 return Ok(());
@@ -296,6 +304,10 @@ impl Player {
             track = track.volume(volume);
         }
 
+        if self.paused {
+            track = track.pause();
+        }
+
         // todo: before sending the new track, we may want to send a replaced notification from here before playing the new track
 
         let driver = self
@@ -303,6 +315,8 @@ impl Player {
             .driver
             .as_mut()
             .ok_or_else(|| anyhow!("No player driver found inside songbird"))?;
+
+        driver.set_bitrate(bitrate);
 
         let track_handle = driver.play_only(track);
 
@@ -351,7 +365,7 @@ impl Player {
         Ok(())
     }
 
-    async fn load(api_track: &ApiTrack) -> Result<Input> {
+    async fn load(api_track: &ApiTrack) -> Result<(Input, Bitrate)> {
         let source = SourceLibrary::sources()
             .iter()
             .find(|source| source.name == api_track.info.source_name)
@@ -359,14 +373,31 @@ impl Player {
             .ok_or_else(|| anyhow!("Source {} is not loaded", api_track.info.source_name))?;
 
         let playable = source.fetch(api_track.clone()).await?;
+
+        let bitrate = Self::source_bitrate(api_track, playable.byte_len());
+
         let adapter = AsyncAdapterStream::new(Box::new(playable), 128 * 1024);
 
-        Ok(Input::Live(
+        let input = Input::Live(
             LiveInput::Raw(AudioStream {
                 input: Box::new(adapter),
             }),
             None,
-        ))
+        );
+
+        Ok((input, bitrate))
+    }
+
+    fn source_bitrate(api_track: &ApiTrack, byte_len: Option<u64>) -> Bitrate {
+        let length = api_track.info.length;
+
+        let Some(byte_len) = byte_len.filter(|_| !api_track.info.is_stream && length > 0) else {
+            return Bitrate::Max;
+        };
+
+        let bits = (byte_len * 8 * 1000 / length).clamp(MIN_BITRATE, MAX_BITRATE);
+
+        Bitrate::Bits(bits as i32)
     }
 
     async fn track_failed(&self, track: ApiTrack, error: Error) {
@@ -440,37 +471,33 @@ impl Player {
 
     #[message]
     pub async fn pause(&mut self, pause: bool) {
-        let paused = self.paused;
-
-        if paused == pause {
+        if self.paused == pause {
             return;
         }
 
-        let Some(handle) = self.internal.handle.as_ref() else {
-            return;
-        };
+        if let Some(handle) = self.internal.handle.as_ref() {
+            let result = match pause {
+                true => handle.pause(),
+                false => handle.play(),
+            };
 
-        let result = match paused {
-            true => handle.play(),
-            false => handle.pause(),
-        };
-
-        if !result.is_ok() {
-            return;
+            if result.is_err() {
+                return;
+            }
         }
 
-        self.paused = paused;
+        self.paused = pause;
     }
 
     #[message]
     pub async fn set_volume(&mut self, volume: f32) {
-        let Some(handle) = self.internal.handle.as_ref() else {
+        if let Some(handle) = self.internal.handle.as_ref()
+            && handle.set_volume(volume / 100.0).is_err()
+        {
             return;
-        };
-
-        if handle.set_volume(volume / 100.0).is_ok() {
-            self.volume = volume as u32;
         }
+
+        self.volume = volume as u32;
     }
 
     #[message]

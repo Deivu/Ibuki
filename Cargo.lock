@@ -4226,6 +4226,7 @@ dependencies = [
 [[package]]
 name = "songbird"
 version = "0.6.1"
+source = "git+https://github.com/Deivu/songbird.git?branch=filters#f0c7166f7af7a1639639b222e593e91eec8ff70e"
 dependencies = [
  "aead",
  "aes-gcm",

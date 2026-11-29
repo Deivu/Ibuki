@@ -8,7 +8,6 @@ use crate::SESSIONS;
 use crate::filter::chain::check_filters;
 use crate::models::{ApiPlayerOptions, ApiSessionBody, ApiSessionInfo};
 use crate::source::library::SourceLibrary;
-use crate::util::converter::numbers::FromU64;
 use crate::voice::manager::CreatePlayerOptions;
 use crate::voice::player::{
     Connect, GetApiPlayerInfo, IsActive, Pause, Play, Seek, SetFilters, SetVolume, Stop,
@@ -52,7 +51,7 @@ pub async fn get_player(
 
     let Some(player) = client
         .ask(GetPlayer {
-            guild_id: GuildId::from_u64(guild_id),
+            guild_id: GuildId::from(guild_id),
         })
         .await
         .map_err(ApiError::new)?
@@ -102,7 +101,7 @@ pub async fn update_player(
 
     let option_player = client
         .ask(GetPlayer {
-            guild_id: GuildId::from_u64(guild_id),
+            guild_id: GuildId::from(guild_id),
         })
         .await
         .map_err(ApiError::new)?;
@@ -115,7 +114,7 @@ pub async fn update_player(
 
     if let Some(server_update) = update_player.voice {
         let options = CreatePlayerOptions {
-            guild_id: GuildId::from_u64(guild_id),
+            guild_id: GuildId::from(guild_id),
             server_update: server_update.clone(),
             config: None,
         };
@@ -128,7 +127,7 @@ pub async fn update_player(
         if let Err(error) = player.wait_for_startup_result().await {
             client
                 .ask(RemovePlayer {
-                    guild_id: GuildId::from_u64(guild_id),
+                    guild_id: GuildId::from(guild_id),
                     id: player.id(),
                 })
                 .await
@@ -152,7 +151,7 @@ pub async fn update_player(
 
     let Some(player) = client
         .ask(GetPlayer {
-            guild_id: GuildId::from_u64(guild_id),
+            guild_id: GuildId::from(guild_id),
         })
         .await
         .map_err(ApiError::new)?
@@ -233,7 +232,7 @@ pub async fn destroy_player(
 
     client
         .ask(DestroyPlayer {
-            guild_id: GuildId::from_u64(guild_id),
+            guild_id: GuildId::from(guild_id),
         })
         .await
         .map_err(ApiError::new)?;

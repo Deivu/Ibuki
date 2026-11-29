@@ -2,6 +2,7 @@ use anyhow::Error;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
+use std::num::NonZeroU64;
 
 pub mod endpoints;
 pub mod global;
@@ -29,7 +30,7 @@ impl IntoResponse for ApiError {
 #[derive(Deserialize, Debug)]
 pub struct PlayerMethodsPath {
     pub session_id: String,
-    pub guild_id: u64,
+    pub guild_id: NonZeroU64,
 }
 
 #[derive(Deserialize, Debug)]

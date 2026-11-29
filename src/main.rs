@@ -16,10 +16,11 @@ use dotenv::dotenv;
 use kameo::actor::ActorRef;
 use mimalloc::MiMalloc;
 use reqwest::{Client, ClientBuilder};
-use songbird::driver::Scheduler;
+use songbird::driver::{Scheduler, SchedulerConfig, SchedulerMode};
 use songbird::id::UserId;
 use std::env::set_var;
 use std::net::SocketAddr;
+use std::num::NonZeroUsize;
 use std::sync::LazyLock;
 use tokio::main;
 use tokio::net;
@@ -42,7 +43,12 @@ mod ws;
 #[global_allocator]
 static ALLOCATOR: Cap<MiMalloc> = Cap::new(MiMalloc, usize::MAX);
 static CONFIG: LazyLock<Config> = LazyLock::new(Config::new);
-static SCHEDULER: LazyLock<Scheduler> = LazyLock::new(Scheduler::default);
+static SCHEDULER: LazyLock<Scheduler> = LazyLock::new(|| {
+    let mut config = SchedulerConfig::default();
+    config.strategy = SchedulerMode::MaxPerThread(NonZeroUsize::new(8).unwrap());
+    config.move_expensive_tasks = true;
+    Scheduler::new(config)
+});
 static CLIENTS: LazyLock<DashMap<UserId, ActorRef<WebSocketClient>>> = LazyLock::new(DashMap::new);
 static SESSIONS: LazyLock<DashMap<String, ActorRef<WebSocketClient>>> = LazyLock::new(DashMap::new);
 static TASKS: LazyLock<TasksManager<String>> = LazyLock::new(TasksManager::default);

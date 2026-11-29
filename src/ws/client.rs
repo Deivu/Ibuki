@@ -88,11 +88,11 @@ impl Actor for WebSocketClient {
 
     async fn on_stop(
         &mut self,
-        _: WeakActorRef<Self>,
+        actor_ref: WeakActorRef<Self>,
         reason: ActorStopReason,
     ) -> Result<(), Self::Error> {
-        SESSIONS.remove(&self.session_id);
-        CLIENTS.remove(&self.user_id);
+        SESSIONS.remove_if(&self.session_id, |_, client| client.id() == actor_ref.id());
+        CLIENTS.remove_if(&self.user_id, |_, client| client.id() == actor_ref.id());
         tracing::info!(
             "Websocket client deleted and stopped with UserId: [{}] Reason: [{}]",
             self.user_id,

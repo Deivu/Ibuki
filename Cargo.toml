@@ -56,7 +56,8 @@ version = "1.53.1"
 features = ["tracing", "macros", "signal", "rt-multi-thread"]
 
 [dependencies.songbird]
-path = "../songbird"
+git = "https://github.com/Deivu/songbird.git"
+branch = "filters"
 features = ["driver", "tungstenite", "rustls"]
 
 [dependencies.symphonia]
@@ -71,6 +72,3 @@ version = "0.8.9"
 [dependencies.serde]
 version = "1.0.229"
 features = ["derive"]
-
-[patch.crates-io]
-songbird = { path = "../songbird" }

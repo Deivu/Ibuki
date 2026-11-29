@@ -278,29 +278,32 @@ async fn handle_player_event(player_event: PlayerEvent, data_result: DataResult)
                 .await
                 .ok()?;
 
+            match data_result {
+                DataResult::Disconnect(code, reason) => {
+                    let event = ApiWebSocketClosed {
+                        guild_id: player_event.guild_id.0.get(),
+                        code: code as usize,
+                        reason,
+                        by_remote: code != 1000,
+                    };
+
+                    let serialized = serde_json::to_string(&ApiNodeMessage::Event(Box::new(
+                        ApiPlayerEvents::WebSocketClosedEvent(event),
+                    )));
+
+                    if let Ok(serialized) = serialized {
+                        player_event
+                            .send_to_websocket(Message::Text(Utf8Bytes::from(serialized)))
+                            .await;
+                    }
+                }
+                _ => {
+                    tracing::warn!("Expected DataResult::Disconnect but got a different thing");
+                }
+            }
+
             player_event.stop().await;
             player_event.destroy().await;
-
-            let DataResult::Disconnect(code, reason) = data_result else {
-                tracing::warn!("Expected DataResult::Disconnect but got a different thing");
-                return None;
-            };
-
-            let event = ApiWebSocketClosed {
-                guild_id: player_event.guild_id.0.get(),
-                code: code as usize,
-                reason,
-                by_remote: code != 1000,
-            };
-
-            let serialized = serde_json::to_string(&ApiNodeMessage::Event(Box::new(
-                ApiPlayerEvents::WebSocketClosedEvent(event),
-            )))
-            .ok()?;
-
-            player_event
-                .send_to_websocket(Message::Text(Utf8Bytes::from(serialized)))
-                .await;
 
             Some(())
         }
