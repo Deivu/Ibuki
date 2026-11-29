@@ -25,7 +25,7 @@ block-padding = "0.4.2"
 anyhow = "1.0.104"
 bytesize = "2.7.0"
 rustls = { version = "0.23.43", features = ["ring"] }
-tokio-util = { features = ["io"], optional = true, version = "0.7" }
+tokio-util = { features = ["io"], version = "0.7" }
 abi_stable = "0.11.3"
 
 [dependencies.impero-source]

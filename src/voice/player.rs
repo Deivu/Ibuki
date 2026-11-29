@@ -37,6 +37,7 @@ use std::num::NonZeroU64;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 const MIN_BITRATE: u64 = 64_000;
 const MAX_BITRATE: u64 = 512_000;
@@ -60,6 +61,7 @@ struct PlayerInternal {
     pub websocket: WeakActorRef<WebSocketClient>,
     pub driver: Option<Driver>,
     pub handle: Option<TrackHandle>,
+    pub cancel: Option<CancellationToken>,
     pub players: Arc<DashMap<GuildId, ActorRef<Player>>>,
 }
 
@@ -114,6 +116,10 @@ impl Actor for Player {
         actor_ref: WeakActorRef<Self>,
         reason: ActorStopReason,
     ) -> Result<(), Self::Error> {
+        if let Some(cancel) = self.internal.cancel.take() {
+            cancel.cancel();
+        }
+
         if let Some(driver) = self.internal.driver.take().as_mut() {
             driver.stop();
             driver.leave();
@@ -164,6 +170,7 @@ impl Player {
                 websocket: options.websocket,
                 driver: Default::default(),
                 handle: None,
+                cancel: None,
                 players: options.players,
             },
         };
@@ -264,10 +271,15 @@ impl Player {
 
     #[message]
     pub async fn disconnect(&mut self) {
+        if let Some(cancel) = self.internal.cancel.take() {
+            cancel.cancel();
+        }
+
         if let Some(driver) = self.internal.driver.take().as_mut() {
             driver.stop();
             driver.leave();
         }
+
         self.state.connected = false;
         self.internal.active = false;
     }
@@ -288,7 +300,7 @@ impl Player {
             user_data: None,
         };
 
-        let (input, bitrate) = match Self::load(&api_track).await {
+        let (input, bitrate, cancel) = match Self::load(&api_track).await {
             Ok(loaded) => loaded,
             Err(error) => {
                 self.track_failed(api_track, error).await;
@@ -317,6 +329,10 @@ impl Player {
             .ok_or_else(|| anyhow!("No player driver found inside songbird"))?;
 
         driver.set_bitrate(bitrate);
+
+        if let Some(previous) = self.internal.cancel.replace(cancel) {
+            previous.cancel();
+        }
 
         let track_handle = driver.play_only(track);
 
@@ -365,7 +381,7 @@ impl Player {
         Ok(())
     }
 
-    async fn load(api_track: &ApiTrack) -> Result<(Input, Bitrate)> {
+    async fn load(api_track: &ApiTrack) -> Result<(Input, Bitrate, CancellationToken)> {
         let source = SourceLibrary::sources()
             .iter()
             .find(|source| source.name == api_track.info.source_name)
@@ -376,6 +392,8 @@ impl Player {
 
         let bitrate = Self::source_bitrate(api_track, playable.byte_len());
 
+        let cancel = playable.cancel_token();
+
         let adapter = AsyncAdapterStream::new(Box::new(playable), 128 * 1024);
 
         let input = Input::Live(
@@ -385,7 +403,7 @@ impl Player {
             None,
         );
 
-        Ok((input, bitrate))
+        Ok((input, bitrate, cancel))
     }
 
     fn source_bitrate(api_track: &ApiTrack, byte_len: Option<u64>) -> Bitrate {
@@ -438,7 +456,11 @@ impl Player {
     }
 
     #[message]
-    pub async fn stop(&self) {
+    pub async fn stop(&mut self) {
+        if let Some(cancel) = self.internal.cancel.take() {
+            cancel.cancel();
+        }
+
         let Some(handle) = self.internal.handle.as_ref() else {
             return;
         };
