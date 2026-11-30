@@ -4,14 +4,19 @@
     "authorization": "heavy-cruiser-ibuki",
     "playerUpdateSecs": 30,
     "statusUpdateSecs": 10,
-    "deezerConfig": {
-        "decryptKey": "your-decrypt-key",
-        "arl": "your-arl-token"
-    },
-    "youtubeConfig": {
-        "usePoToken": true,
-        "useOauth": false,
-        "cookies": "your-cookies-string"
-    },
-    "httpConfig": {}
+    "plugins": {
+        "youtube": {
+            "clients": ["WEB"]
+        },
+        "deezer": {
+            "decryptKey": "your-decrypt-key",
+            "arl": "your-arl-token"
+        },
+        "spotify": {
+            "mirrors": [
+                { "search": "prefix:", "isrc": "prefix:" },
+                { "search": "prefix:" }
+            ]
+        }
+    }
 }

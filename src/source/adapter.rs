@@ -18,6 +18,7 @@
 
 use impero_source::runtime::logger::{LogLevel, PluginLogger};
 
+#[derive(Clone)]
 pub struct IbukiPluginLogger;
 
 impl PluginLogger for IbukiPluginLogger {

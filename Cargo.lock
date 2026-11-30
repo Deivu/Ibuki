@@ -1997,18 +1997,19 @@ dependencies = [
 [[package]]
 name = "impero-filter"
 version = "0.1.0"
-source = "git+https://github.com/Deivu/Impero.git?rev=642eee7e49a595dd2272310e73dd95e3238eba68#642eee7e49a595dd2272310e73dd95e3238eba68"
+source = "git+https://github.com/Deivu/Impero.git?rev=d9c1ce1e9a088b72acbfae4d808b27f178dada51#d9c1ce1e9a088b72acbfae4d808b27f178dada51"
 dependencies = [
  "abi_stable",
  "serde",
  "serde_json",
  "thiserror 2.0.20",
+ "tokio",
 ]
 
 [[package]]
 name = "impero-source"
 version = "0.1.0"
-source = "git+https://github.com/Deivu/Impero.git?rev=642eee7e49a595dd2272310e73dd95e3238eba68#642eee7e49a595dd2272310e73dd95e3238eba68"
+source = "git+https://github.com/Deivu/Impero.git?rev=d9c1ce1e9a088b72acbfae4d808b27f178dada51#d9c1ce1e9a088b72acbfae4d808b27f178dada51"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2023,9 +2024,11 @@ dependencies = [
  "serde",
  "serde_json",
  "songbird",
+ "strsim 0.11.1",
  "thiserror 2.0.20",
  "tokio",
  "tokio-util",
+ "unicode-normalization",
  "uuid",
 ]
 
@@ -4023,6 +4026,7 @@ version = "1.0.151"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
 dependencies = [
+ "indexmap",
  "itoa",
  "memchr",
  "serde",
@@ -4356,6 +4360,12 @@ name = "strsim"
 version = "0.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6446ced80d6c486436db5c078dde11a9f73d42b57fb273121e160b84f63d894c"
+
+[[package]]
+name = "strsim"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "strum"
@@ -5249,6 +5259,15 @@ name = "unicode-ident"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5a5f39404a5da50712a4c1eecf25e90dd62b613502b7e925fd4e4d19b5c96512"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "unicode-segmentation"

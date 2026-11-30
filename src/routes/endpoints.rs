@@ -25,7 +25,7 @@ use super::{ApiError, ApiResult};
 use crate::SESSIONS;
 use crate::filter::chain::check_filters;
 use crate::models::{ApiPlayerOptions, ApiSessionBody, ApiSessionInfo};
-use crate::source::library::SourceLibrary;
+use crate::source::library::SOURCES;
 use crate::voice::manager::CreatePlayerOptions;
 use crate::voice::player::{
     Connect, GetApiPlayerInfo, IsActive, Pause, Play, Seek, SetFilters, SetVolume, Stop,
@@ -39,7 +39,7 @@ use axum::extract::Path;
 use axum::extract::Query;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use impero_source::api::{ApiTrack, ApiTrackResult, ResolveOptions};
+use impero_source::api::{ApiTrack, ResolveOptions};
 use impero_source::util::decode_track;
 use kameo::actor::ActorRef;
 use serde_json::Value;
@@ -95,7 +95,7 @@ pub async fn update_player(
     Json(update_player): Json<ApiPlayerOptions>,
 ) -> ApiResult<Response> {
     if let Some(filters) = &update_player.filters
-        && let Err(message) = check_filters(filters)
+        && let Err(message) = check_filters(filters).await
     {
         tracing::debug!(
             "Filters rejected for {}/{}: {}",
@@ -307,20 +307,13 @@ pub async fn decode(query: Query<DecodeQueryString>) -> ApiResult<Response> {
 
 #[tracing::instrument]
 pub async fn encode(query: Query<EncodeQueryString>) -> ApiResult<Response> {
-    let mut track = ApiTrackResult::Empty(Value::Array(Vec::new()));
-    for plugin in SourceLibrary::sources() {
-        track = plugin
-            .resolve(ResolveOptions {
-                identifier: query.identifier.clone(),
-                ctx: None,
-            })
-            .await
-            .map_err(ApiError::new)?;
-
-        if !matches!(track, ApiTrackResult::Empty(_)) {
-            break;
-        }
-    }
+    let track = SOURCES
+        .resolve(ResolveOptions {
+            identifier: query.identifier.clone(),
+            ctx: None,
+        })
+        .await
+        .map_err(ApiError::new)?;
 
     let string = serde_json::to_string_pretty(&track).map_err(ApiError::new)?;
 

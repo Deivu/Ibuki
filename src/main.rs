@@ -17,9 +17,7 @@
  */
 
 #![recursion_limit = "256"]
-use crate::filter::library::FilterLibrary;
 use crate::models::{ApiCpu, ApiMemory, ApiNodeMessage, ApiStats};
-use crate::source::library::SourceLibrary;
 use crate::util::config::Config;
 use crate::util::headers::generate_headers;
 use crate::util::task::{AddTask, TasksManager};
@@ -102,8 +100,8 @@ async fn main() {
     LazyLock::force(&START);
     LazyLock::force(&REQWEST);
 
-    SourceLibrary::load_sources().await;
-    FilterLibrary::load_filters();
+    source::library::load_sources().await;
+    filter::library::load_filters().await;
 
     create_tasks().await;
 

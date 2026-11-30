@@ -21,12 +21,12 @@ use super::track::{EndReason, EndReasonCell, TrackControl};
 use crate::CONFIG;
 use crate::SCHEDULER;
 use crate::filter::chain::driver_filters;
-use crate::filter::library::FilterLibrary;
+use crate::filter::library;
 use crate::models::{
     ApiException, ApiNodeMessage, ApiPlayer, ApiPlayerEvents, ApiPlayerState, ApiTrackEnd,
     ApiTrackException, ApiVoiceData,
 };
-use crate::source::library::SourceLibrary;
+use crate::source::library::SOURCES;
 use crate::ws::client::{SendConnectionMessage, WebSocketClient};
 use anyhow::{Error, Result, anyhow};
 use axum::extract::ws::Message;
@@ -244,13 +244,13 @@ impl Player {
                 .use_softclip(false)
                 .scheduler(SCHEDULER.to_owned());
 
-            config = FilterLibrary::register_filters(config);
+            config = library::register_filters(config).await;
 
             let mut driver = Driver::new(config.clone());
 
             driver.set_bitrate(Bitrate::Max);
 
-            driver.set_filters(driver_filters(&self.filters));
+            driver.set_filters(driver_filters(&self.filters).await);
 
             driver.add_global_event(
                 Event::Core(CoreEvent::DriverDisconnect),
@@ -473,9 +473,9 @@ impl Player {
     }
 
     #[message]
-    pub fn set_filters(&mut self, filters: FilterObject) {
+    pub async fn set_filters(&mut self, filters: FilterObject) {
         if let Some(driver) = self.internal.driver.as_mut() {
-            driver.set_filters(driver_filters(&filters));
+            driver.set_filters(driver_filters(&filters).await);
         }
 
         self.filters = filters;
@@ -537,13 +537,7 @@ impl Player {
     }
 
     async fn load(api_track: &ApiTrack) -> Result<(Input, Bitrate, CancellationToken)> {
-        let source = SourceLibrary::sources()
-            .iter()
-            .find(|source| source.name == api_track.info.source_name)
-            .cloned()
-            .ok_or_else(|| anyhow!("Source {} is not loaded", api_track.info.source_name))?;
-
-        let playable = source.fetch(api_track.clone()).await?;
+        let playable = SOURCES.fetch(api_track.clone()).await?;
 
         let bitrate = Self::source_bitrate(api_track, playable.byte_len());
 

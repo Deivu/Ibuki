@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-use super::library::FilterLibrary;
+use super::library::FILTERS;
 use impero_filter::object::{FilterObject, FilterValue};
 use std::any::Any;
 
@@ -24,19 +24,21 @@ const PLUGIN_FILTERS: &str = "pluginFilters";
 
 pub type DriverFilters = Vec<(String, Box<dyn Any + Send>)>;
 
-pub fn driver_filters(filters: &FilterObject) -> DriverFilters {
-    FilterLibrary::names()
-        .iter()
+pub async fn driver_filters(filters: &FilterObject) -> DriverFilters {
+    FILTERS
+        .names()
+        .await
+        .into_iter()
         .map(|name| {
-            let value = filter_value(filters, name).cloned().unwrap_or_default();
+            let value = filter_value(filters, &name).cloned().unwrap_or_default();
 
-            (name.clone(), Box::new(value) as Box<dyn Any + Send>)
+            (name, Box::new(value) as Box<dyn Any + Send>)
         })
         .collect()
 }
 
-pub fn check_filters(filters: &FilterObject) -> Result<(), String> {
-    let known = FilterLibrary::names();
+pub async fn check_filters(filters: &FilterObject) -> Result<(), String> {
+    let known = FILTERS.names().await;
     let plugin_filters = filters.get_object(PLUGIN_FILTERS);
 
     let requested = filters
@@ -63,9 +65,12 @@ pub fn check_filters(filters: &FilterObject) -> Result<(), String> {
         }
     }
 
-    for name in known {
+    for name in &known {
         if let Some(value) = filter_value(filters, name) {
-            FilterLibrary::validate(name, value)?;
+            FILTERS
+                .validate(name, value)
+                .await
+                .map_err(|error| error.to_string())?;
         }
     }
 
