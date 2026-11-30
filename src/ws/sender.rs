@@ -50,8 +50,6 @@ impl KameoMessage<SendToWebsocket> for SenderActor {
             return;
         }
 
-        tracing::debug!("Sending message to WebSocket {:?}", msg.0);
-
         match timeout(SEND_TIMEOUT, self.sink.send(msg.0)).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => {
