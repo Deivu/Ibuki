@@ -145,6 +145,8 @@ pub struct UpdateApiPlayerTrack {
     pub encoded: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub identifier: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_data: Option<Value>,
 }
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]

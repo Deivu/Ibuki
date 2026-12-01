@@ -189,7 +189,13 @@ pub async fn update_player(
     {
         match track.encoded {
             Value::String(encoded) => {
-                player.ask(Play { encoded }).await.map_err(ApiError::new)?;
+                player
+                    .ask(Play {
+                        encoded,
+                        user_data: track.user_data,
+                    })
+                    .await
+                    .map_err(ApiError::new)?;
             }
             _ => {
                 player.ask(Stop).await.map_err(ApiError::new)?;

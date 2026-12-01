@@ -31,11 +31,11 @@ abi_stable = "0.11.3"
 
 [dependencies.impero-source]
 git = "https://github.com/Deivu/Impero.git"
-rev = "a67baabc89cba6f3a0e8a85131bdffed9fa25442"
+rev = "2cf49d4ab3fcceee18f953253122f419254da70b"
 
 [dependencies.impero-filter]
 git = "https://github.com/Deivu/Impero.git"
-rev = "a67baabc89cba6f3a0e8a85131bdffed9fa25442"
+rev = "2cf49d4ab3fcceee18f953253122f419254da70b"
 
 [dependencies.mimalloc]
 version = "0.1.48"

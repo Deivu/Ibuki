@@ -38,6 +38,7 @@ use kameo::actor::{ActorRef, WeakActorRef};
 use kameo::error::ActorStopReason;
 use kameo::message::Context;
 use kameo::{Actor, messages};
+use serde_json::Value;
 use songbird::Config as SongbirdConfig;
 use songbird::ConnectionInfo;
 use songbird::CoreEvent;
@@ -309,14 +310,14 @@ impl Player {
     }
 
     #[message]
-    pub async fn play(&mut self, encoded: String) -> Result<()> {
+    pub async fn play(&mut self, encoded: String, user_data: Option<Value>) -> Result<()> {
         let info = decode_track(&encoded)?;
 
         let api_track = ApiTrack {
             encoded,
             info,
             plugin_info: None,
-            user_data: None,
+            user_data,
         };
 
         let (input, bitrate, cancel) = match Self::load(&api_track).await {

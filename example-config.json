@@ -10,13 +10,16 @@
         },
         "deezer": {
             "decryptKey": "your-decrypt-key",
-            "arl": "your-arl-token"
+            "arl": "your-arl-token",
+            "formats": ["FLAC", "MP3_320", "MP3_128"]
         },
         "spotify": {
             "mirrors": [
                 { "search": "prefix:", "isrc": "prefix:" },
                 { "search": "prefix:" }
             ]
-        }
+        },
+        "soundcloud": {},
+        "http": {}
     }
 }

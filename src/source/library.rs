@@ -18,6 +18,7 @@
 
 use super::adapter::IbukiPluginLogger;
 use crate::CONFIG;
+use impero_source::error::PluginErrorKind;
 use impero_source::runtime::library::SourceLibrary;
 use std::env::current_dir;
 use std::sync::LazyLock;
@@ -79,6 +80,11 @@ pub async fn load_sources() {
 
         match report.result {
             Ok(name) => tracing::info!(name, path = %report.path.display(), "Loaded source plugin"),
+            Err(error) if error.kind == PluginErrorKind::Disabled => tracing::info!(
+                path = %report.path.display(),
+                "Skipped source plugin: {}",
+                error.message
+            ),
             Err(error) => tracing::error!(
                 path = %report.path.display(),
                 "Failed to load source plugin: {}",
