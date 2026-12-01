@@ -14,10 +14,7 @@
             "formats": ["FLAC", "MP3_320", "MP3_128"]
         },
         "spotify": {
-            "mirrors": [
-                { "search": "prefix:", "isrc": "prefix:" },
-                { "search": "prefix:" }
-            ]
+            "mirrors": ["prefix:[isrc]", "prefix:[name]", "prefix:[name]"]
         },
         "soundcloud": {},
         "http": {}

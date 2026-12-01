@@ -67,7 +67,7 @@ pub async fn load_sources() {
             let mirrors = report
                 .unavailable_mirrors
                 .iter()
-                .map(|mirror| mirror.search.as_str())
+                .map(String::as_str)
                 .collect::<Vec<_>>()
                 .join(", ");
 
