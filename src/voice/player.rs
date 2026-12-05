@@ -437,8 +437,14 @@ impl Player {
             .seek_async(Duration::from_millis(position as u64))
             .await;
 
-        if result.is_ok() {
-            self.state.position = position;
+        match result {
+            Ok(_) => self.state.position = position,
+            Err(error) => tracing::warn!(
+                "Player with GuildId [{}] failed to seek to {}ms ({})",
+                self.guild_id,
+                position,
+                error
+            ),
         }
     }
 

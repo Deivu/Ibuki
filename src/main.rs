@@ -31,14 +31,17 @@ use dashmap::DashMap;
 use dotenv::dotenv;
 use kameo::actor::ActorRef;
 use mimalloc::MiMalloc;
+use perf_monitor::cpu::{ProcessStat, processor_numbers};
+use perf_monitor::mem::get_process_memory_info;
 use reqwest::{Client, ClientBuilder};
 use songbird::driver::{Scheduler, SchedulerConfig, SchedulerMode};
 use std::env::set_var;
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock};
 use tokio::main;
 use tokio::net;
+use tokio::sync::Mutex;
 use tokio::task::JoinSet;
 use tokio::time::{Duration, Instant};
 use tower::ServiceBuilder;
@@ -157,7 +160,7 @@ async fn main() {
 }
 
 async fn create_tasks() {
-    let stat = Arc::new(Mutex::new(perf_monitor::cpu::ProcessStat::cur().unwrap()));
+    let stat = Arc::new(Mutex::new(ProcessStat::cur().unwrap()));
 
     let task = AddTask {
         key: "status_interval".to_lowercase(),
@@ -166,17 +169,13 @@ async fn create_tasks() {
             let stat = stat.clone();
 
             async move {
-                let cores = perf_monitor::cpu::processor_numbers().unwrap();
+                let cores = processor_numbers().unwrap();
 
-                let Ok(process_memory_info) = perf_monitor::mem::get_process_memory_info() else {
+                let Ok(process_memory_info) = get_process_memory_info() else {
                     return;
                 };
 
-                let Ok(usage) = stat
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .cpu()
-                else {
+                let Ok(usage) = stat.lock().await.cpu() else {
                     return;
                 };
 
